@@ -18,82 +18,52 @@ jobs:
           lfs: true
           submodules: recursive
 
-      - name: Prepare Android-compatible ScoreScanner dependency
+      - name: Prepare Android-only ScoreScanner dependency
         run: |
           set -euo pipefail
           git clone https://github.com/hdi200/ScoreScanner.git MuseReaderAndroid/ScoreScanner
           git -C MuseReaderAndroid/ScoreScanner checkout --detach 80c3c50001fb64d1a02f934a8b3600854f5860ca
 
-          # ScoreScanner selects its Android ONNX implementation for Android, but
-          # Skip's macOS SwiftPM preparation also resolves the package's macOS target.
-          # That host-side target needs the official ONNX XCFramework; it is NOT
-          # packaged into the Android APK. Fetch Microsoft's archive from its Azure
-          # storage endpoint, then enforce the exact checksum pinned upstream.
-          mkdir -p MuseReaderAndroid/ScoreScanner/Artifacts
-          ONNX_ARCHIVE="$RUNNER_TEMP/onnxruntime-c-1.27.0.zip"
-          ONNX_URL="https://onnxruntimepackages.z14.web.core.windows.net/pod-archive-onnxruntime-c-1.27.0.zip"
-          echo "Downloading host-build ONNX XCFramework from Microsoft's archive storage..."
-          if ! curl --fail --location --retry 3 --retry-all-errors "$ONNX_URL" -o "$ONNX_ARCHIVE"; then
-            echo "::error::Microsoft's ONNX 1.27.0 archive was unavailable at the Azure storage endpoint."
-            exit 1
-          fi
-          echo "8c74edd600eafc3055de9e8f7a9602afee44ed516913cb5e132bca02cc34622c  $ONNX_ARCHIVE" | shasum -a 256 -c -
-          unzip -q "$ONNX_ARCHIVE" -d MuseReaderAndroid/ScoreScanner/Artifacts
-
+          # This workflow builds the Android app only. ScoreScanner already contains a
+          # platform-neutral C-API bridge and Swift wrapper for Android's ONNX AAR.
+          # Use that implementation for the macOS Skip prebuild too: it compiles there,
+          # and libonnxruntime.so is loaded only at Android runtime. This removes the
+          # unrelated Apple XCFramework download from the Android build entirely.
           python3 - <<'PY'
           from pathlib import Path
 
-          scanner_manifest = Path("MuseReaderAndroid/ScoreScanner/Package.swift")
+          scanner_root = Path("MuseReaderAndroid/ScoreScanner")
+          scanner_manifest = scanner_root / "Package.swift"
           text = scanner_manifest.read_text()
           package_marker = "let package = Package(\n"
           if text.count(package_marker) != 1:
               raise SystemExit("Unexpected ScoreScanner Package.swift structure; refusing an unsafe patch.")
 
-          xcframeworks = list(Path("MuseReaderAndroid/ScoreScanner/Artifacts").rglob("*.xcframework"))
-          if len(xcframeworks) != 1:
-              raise SystemExit(f"Expected exactly one ONNX XCFramework, found: {xcframeworks}")
-          onnx_path = xcframeworks[0].relative_to(Path("MuseReaderAndroid/ScoreScanner")).as_posix()
-
-          declarations = f"""// Android builds use the app's Microsoft onnxruntime-android runtime.
-          // iOS/macOS use the official ONNX XCFramework downloaded by the workflow.
-          let scannerTargets: [Target] = {{
-              var result: [Target] = [
-                  .target(
-                      name: "OnnxRuntimeBindings",
-                      dependencies: [.target(name: "onnxruntime", condition: .when(platforms: [.iOS, .macOS]))],
-                      cxxSettings: [.define("SPM_BUILD")]),
-                  .target(
-                      name: "COnnxRuntimeAndroid",
-                      linkerSettings: [.linkedLibrary("dl", .when(platforms: [.android]))]),
-                  .target(name: "OnnxRuntimeAndroid", dependencies: ["COnnxRuntimeAndroid"]),
-                  .target(
-                      name: "ScannerCore",
-                      dependencies: [
-                          .target(name: "OnnxRuntimeBindings", condition: .when(platforms: [.iOS, .macOS])),
-                          .target(name: "OnnxRuntimeAndroid", condition: .when(platforms: [.android])),
-                      ],
-                      resources: [.copy("Resources/Models")]),
-                  .executableTarget(name: "ScannerCheck", dependencies: ["ScannerCore"]),
-                  .testTarget(name: "ScannerCoreTests", dependencies: ["ScannerCore"]),
-              ]
-              if Context.environment["ARIA_ANDROID_BUILD"] == "1" {{
-                  result.insert(.target(name: "onnxruntime", path: "Sources/AndroidONNXStub"), at: 0)
-              }} else {{
-                  result.insert(.binaryTarget(name: "onnxruntime", path: "{onnx_path}"), at: 0)
-              }}
-              return result
-          }}()
+          declarations = """// Android app build: use ScoreScanner's C-API bridge on the host prebuild and Android.
+          // The app supplies libonnxruntime.so from Microsoft's onnxruntime-android AAR.
+          let scannerTargets: [Target] = [
+              .target(
+                  name: "COnnxRuntimeAndroid",
+                  linkerSettings: [.linkedLibrary("dl", .when(platforms: [.android]))]),
+              .target(name: "OnnxRuntimeAndroid", dependencies: ["COnnxRuntimeAndroid"]),
+              .target(
+                  name: "ScannerCore",
+                  dependencies: [
+                      .target(name: "OnnxRuntimeAndroid", condition: .when(platforms: [.iOS, .macOS, .android])),
+                  ],
+                  resources: [.copy("Resources/Models")]),
+              .executableTarget(name: "ScannerCheck", dependencies: ["ScannerCore"]),
+              .testTarget(name: "ScannerCoreTests", dependencies: ["ScannerCore"]),
+          ]
 
           """
           text = text.replace(package_marker, declarations + package_marker, 1)
-          stub_dir = Path("MuseReaderAndroid/ScoreScanner/Sources/AndroidONNXStub")
-          stub_dir.mkdir(parents=True, exist_ok=True)
-          (stub_dir / "Stub.swift").write_text("// Android resolves ONNX through the app's Gradle runtime dependency.\\n")
-
           package_start = text.index("let package = Package(")
           targets_start = text.index("    targets: [", package_start)
           targets_end = text.index("    ],\n    cxxLanguageStandard", targets_start) + len("    ],")
           text = text[:targets_start] + "    targets: scannerTargets," + text[targets_end:]
+          if "binaryTarget(" in text or "OnnxRuntimeBindings" in text:
+              raise SystemExit("Apple ONNX target remains in the Android-only package manifest.")
           scanner_manifest.write_text(text)
 
           aria_manifest = Path("MuseReaderAndroid/Aria/Package.swift")
@@ -101,7 +71,7 @@ jobs:
           remote = '.package(url: "https://github.com/hdi200/ScoreScanner.git", from: "0.1.31"),'
           local = '.package(path: "../ScoreScanner"),'
           if aria_text.count(remote) != 1:
-              raise SystemExit("Expected pinned ScoreScanner dependency not found exactly once.")
+              raise SystemExit("Expected ScoreScanner remote dependency not found exactly once.")
           aria_manifest.write_text(aria_text.replace(remote, local, 1))
 
           gradle_file = Path("MuseReaderAndroid/Aria/Android/app/build.gradle.kts")
@@ -113,7 +83,10 @@ jobs:
           gradle_file.write_text(gradle_text.replace(old_models, new_models, 1))
           PY
 
-          test -f MuseReaderAndroid/ScoreScanner/Sources/ScannerCore/Resources/Models/README.md || find MuseReaderAndroid/ScoreScanner/Sources/ScannerCore/Resources/Models -maxdepth 1 -type f | head
+          test -f MuseReaderAndroid/ScoreScanner/Sources/OnnxRuntimeAndroid/ORT.swift
+          test -f MuseReaderAndroid/ScoreScanner/Sources/COnnxRuntimeAndroid/sc_ort.c
+          test -f MuseReaderAndroid/ScoreScanner/Sources/COnnxRuntimeAndroid/ort/onnxruntime_c_api.h
+          test -d MuseReaderAndroid/ScoreScanner/Sources/ScannerCore/Resources/Models
           grep -n "onnxruntime-android:1.27.0" MuseReaderAndroid/Aria/Android/app/build.gradle.kts
           grep -n "ScoreScanner" MuseReaderAndroid/Aria/Package.swift MuseReaderAndroid/Aria/Android/app/build.gradle.kts
 

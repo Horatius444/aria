@@ -130,9 +130,13 @@ jobs:
               raise SystemExit("Unexpected ScoreScanner Package.swift structure; refusing an unsafe patch.")
 
           declarations = """// Android builds use the app's Microsoft onnxruntime-android runtime.
-// Keep the official Apple binary and Objective-C bindings for iOS/macOS only.
+          // Keep the official Apple binary and Objective-C bindings for iOS/macOS only.
           let scannerTargets: [Target] = {
               var result: [Target] = [
+                  .target(
+                      name: "OnnxRuntimeBindings",
+                      dependencies: [.target(name: "onnxruntime", condition: .when(platforms: [.iOS, .macOS]))],
+                      cxxSettings: [.define("SPM_BUILD")]),
                   .target(
                       name: "COnnxRuntimeAndroid",
                       linkerSettings: [.linkedLibrary("dl", .when(platforms: [.android]))]),
@@ -147,23 +151,22 @@ jobs:
                   .executableTarget(name: "ScannerCheck", dependencies: ["ScannerCore"]),
                   .testTarget(name: "ScannerCoreTests", dependencies: ["ScannerCore"]),
               ]
-              if Context.environment["ARIA_ANDROID_BUILD"] != "1" {
-                  result.insert(contentsOf: [
-                      .binaryTarget(
-                          name: "onnxruntime",
-                          url: "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.27.0.zip",
-                          checksum: "8c74edd600eafc3055de9e8f7a9602afee44ed516913cb5e132bca02cc34622c"),
-                      .target(
-                          name: "OnnxRuntimeBindings",
-                          dependencies: [.target(name: "onnxruntime", condition: .when(platforms: [.iOS, .macOS]))],
-                          cxxSettings: [.define("SPM_BUILD")]),
-                  ], at: 0)
+              if Context.environment["ARIA_ANDROID_BUILD"] == "1" {
+                  result.insert(.target(name: "onnxruntime", path: "Sources/AndroidONNXStub"), at: 0)
+              } else {
+                  result.insert(.binaryTarget(
+                      name: "onnxruntime",
+                      url: "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.27.0.zip",
+                      checksum: "8c74edd600eafc3055de9e8f7a9602afee44ed516913cb5e132bca02cc34622c"), at: 0)
               }
               return result
           }()
 
           """
           text = text.replace(package_marker, declarations + package_marker, 1)
+          stub_dir = Path("MuseReaderAndroid/ScoreScannerLocal/Sources/AndroidONNXStub")
+          stub_dir.mkdir(parents=True, exist_ok=True)
+          (stub_dir / "Stub.swift").write_text("// Android resolves ONNX through the app's Gradle runtime dependency.\\n")
 
           package_start = text.index("let package = Package(")
           targets_start = text.index("    targets: [", package_start)

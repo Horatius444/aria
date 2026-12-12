@@ -1,0 +1,108 @@
+name: Build Aria Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Aria's native engine build scripts use the Intel macOS NDK toolchain.
+    runs-on: macos-26-intel
+    timeout-minutes: 360
+
+    steps:
+      - name: Check out source and Git LFS assets
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+          submodules: recursive
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform and NDK
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.31.6"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install build tools
+        run: |
+          brew install ninja aqtinstall skiptools/skip/skip
+          python3 -m pip install --user aqtinstall
+
+      - name: Install Swift 6.4.1
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: '6.4.1'
+
+      - name: Install Swift Android SDK
+        run: |
+          skip android sdk install --version 6.4.1
+          swift --version
+          swift sdk list
+
+      - name: Install Qt 6.11.1 for Android
+        run: |
+          mkdir -p "$HOME/Qt/android"
+          aqt install-qt mac android 6.11.1 android_arm64_v8a -O "$HOME/Qt/android"
+          test -f "$HOME/Qt/android/6.11.1/android_arm64_v8a/lib/cmake/Qt6/qt.toolchain.cmake"
+          test -d "$HOME/Qt/android/6.11.1/macos"
+          echo "QT_ANDROID=$HOME/Qt/android/6.11.1/android_arm64_v8a" >> "$GITHUB_ENV"
+          echo "QT_HOST=$HOME/Qt/android/6.11.1/macos" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle 9.8.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.1'
+
+      - name: Verify required inputs
+        run: |
+          test -f MuseReaderAndroid/Aria/Package.resolved
+          test -f MuseReaderAndroid/ios-shared-sources.txt
+          test -f MuseReaderiOS/MuseReaderiOS/Resources
+          git lfs ls-files
+          java -version
+          gradle --version
+          cmake --version
+          ninja --version
+
+      - name: Link shared iOS Swift sources
+        run: |
+          cd MuseReaderAndroid
+          scripts/link-ios-sources.sh
+
+      - name: Build MuseScore render core
+        run: |
+          cd MuseReaderAndroid
+          scripts/build-render-core.sh
+
+      - name: Build native Android engine
+        run: |
+          cd MuseReaderAndroid
+          scripts/build-engine.sh
+
+      - name: Build debug APK
+        env:
+          SKIP_COMMAND_OVERRIDE: ${{ github.workspace }}/MuseReaderAndroid/scripts/skip-arm64-only.sh
+        run: |
+          cd MuseReaderAndroid/Aria/Android
+          gradle :app:assembleDebug
+          gradle --stop
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: aria-android-debug-apk
+          path: MuseReaderAndroid/Aria/.build/Android/app/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

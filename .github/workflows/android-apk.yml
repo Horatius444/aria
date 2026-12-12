@@ -18,102 +18,6 @@ jobs:
           lfs: true
           submodules: recursive
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Configure preinstalled Android SDK
-        run: |
-          SDK_ROOT="$HOME/Library/Android/sdk"
-          test -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-
-      - name: Install Android platform and NDK
-        run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.31.6"
-          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
-
-      - name: Install build tools
-        run: |
-          brew install ninja
-          python3 -m pip install --user --break-system-packages aqtinstall
-          echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
-
-      - name: Install Skip CLI
-        run: |
-          mkdir -p "$HOME/skip-cli"
-          curl -fL "https://github.com/skiptools/skip/releases/download/1.9.25/skip-macos.zip" -o "$RUNNER_TEMP/skip-macos.zip"
-          unzip -q "$RUNNER_TEMP/skip-macos.zip" -d "$HOME/skip-cli"
-          SKIP_BIN="$(find "$HOME/skip-cli" -type f -path '*/bin/skip' -perm -111 | head -n 1)"
-          test -n "$SKIP_BIN"
-          echo "$(dirname "$SKIP_BIN")" >> "$GITHUB_PATH"
-          "$SKIP_BIN" version
-
-      - name: Install Swift 6.4.1
-        run: |
-          curl -fL https://download.swift.org/swiftly/darwin/swiftly.pkg -o "$RUNNER_TEMP/swiftly.pkg"
-          installer -pkg "$RUNNER_TEMP/swiftly.pkg" -target CurrentUserHomeDirectory
-          "$HOME/.swiftly/bin/swiftly" init --quiet-shell-followup
-          source "$HOME/.swiftly/env.sh"
-          "$HOME/.swiftly/bin/swiftly" install 6.4.1
-          "$HOME/.swiftly/bin/swiftly" use 6.4.1
-          echo "$HOME/.swiftly/bin" >> "$GITHUB_PATH"
-          swift --version
-
-      - name: Install Swift Android SDK
-        run: |
-          skip android sdk install --version 6.4.1
-          swift --version
-          swift sdk list
-
-      - name: Install Qt 6.11.1 for Android
-        run: |
-          mkdir -p "$HOME/Qt/android"
-          aqt install-qt mac android 6.11.1 android_arm64_v8a --autodesktop -O "$HOME/Qt/android"
-          test -f "$HOME/Qt/android/6.11.1/android_arm64_v8a/lib/cmake/Qt6/qt.toolchain.cmake"
-          test -d "$HOME/Qt/android/6.11.1/macos"
-          echo "QT_ANDROID=$HOME/Qt/android/6.11.1/android_arm64_v8a" >> "$GITHUB_ENV"
-          echo "QT_HOST=$HOME/Qt/android/6.11.1/macos" >> "$GITHUB_ENV"
-
-      - name: Set up Gradle 9.8.1
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.8.1'
-
-      - name: Verify build tools and source inputs
-        run: |
-          test -f MuseReaderAndroid/Aria/Package.resolved
-          test -f MuseReaderAndroid/ios-shared-sources.txt
-          test -d MuseReaderiOS/MuseReaderiOS/Resources
-          git lfs ls-files
-          java -version
-          swift --version
-          gradle --version
-          cmake --version
-          ninja --version
-
-      - name: Link shared iOS Swift sources
-        run: |
-          cd MuseReaderAndroid
-          scripts/link-ios-sources.sh
-
-      - name: Build MuseScore render core
-        run: |
-          cd MuseReaderAndroid
-          scripts/build-render-core.sh
-
-      - name: Build native Android engine
-        run: |
-          cd MuseReaderAndroid
-          scripts/build-engine.sh
-
       - name: Prepare Android-compatible ScoreScanner dependency
         run: |
           set -euo pipefail
@@ -213,6 +117,102 @@ jobs:
           grep -n "onnxruntime-android:1.27.0" MuseReaderAndroid/Aria/Android/app/build.gradle.kts
           grep -n "ScoreScanner" MuseReaderAndroid/Aria/Package.swift MuseReaderAndroid/Aria/Android/app/build.gradle.kts
 
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Configure preinstalled Android SDK
+        run: |
+          SDK_ROOT="$HOME/Library/Android/sdk"
+          test -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Install Android platform and NDK
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.31.6"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install build tools
+        run: |
+          brew install ninja
+          python3 -m pip install --user --break-system-packages aqtinstall
+          echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+
+      - name: Install Skip CLI
+        run: |
+          mkdir -p "$HOME/skip-cli"
+          curl -fL "https://github.com/skiptools/skip/releases/download/1.9.25/skip-macos.zip" -o "$RUNNER_TEMP/skip-macos.zip"
+          unzip -q "$RUNNER_TEMP/skip-macos.zip" -d "$HOME/skip-cli"
+          SKIP_BIN="$(find "$HOME/skip-cli" -type f -path '*/bin/skip' -perm -111 | head -n 1)"
+          test -n "$SKIP_BIN"
+          echo "$(dirname "$SKIP_BIN")" >> "$GITHUB_PATH"
+          "$SKIP_BIN" version
+
+      - name: Install Swift 6.4.1
+        run: |
+          curl -fL https://download.swift.org/swiftly/darwin/swiftly.pkg -o "$RUNNER_TEMP/swiftly.pkg"
+          installer -pkg "$RUNNER_TEMP/swiftly.pkg" -target CurrentUserHomeDirectory
+          "$HOME/.swiftly/bin/swiftly" init --quiet-shell-followup
+          source "$HOME/.swiftly/env.sh"
+          "$HOME/.swiftly/bin/swiftly" install 6.4.1
+          "$HOME/.swiftly/bin/swiftly" use 6.4.1
+          echo "$HOME/.swiftly/bin" >> "$GITHUB_PATH"
+          swift --version
+
+      - name: Install Swift Android SDK
+        run: |
+          skip android sdk install --version 6.4.1
+          swift --version
+          swift sdk list
+
+      - name: Install Qt 6.11.1 for Android
+        run: |
+          mkdir -p "$HOME/Qt/android"
+          aqt install-qt mac android 6.11.1 android_arm64_v8a --autodesktop -O "$HOME/Qt/android"
+          test -f "$HOME/Qt/android/6.11.1/android_arm64_v8a/lib/cmake/Qt6/qt.toolchain.cmake"
+          test -d "$HOME/Qt/android/6.11.1/macos"
+          echo "QT_ANDROID=$HOME/Qt/android/6.11.1/android_arm64_v8a" >> "$GITHUB_ENV"
+          echo "QT_HOST=$HOME/Qt/android/6.11.1/macos" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle 9.8.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.1'
+
+      - name: Verify build tools and source inputs
+        run: |
+          test -f MuseReaderAndroid/Aria/Package.resolved
+          test -f MuseReaderAndroid/ios-shared-sources.txt
+          test -d MuseReaderiOS/MuseReaderiOS/Resources
+          git lfs ls-files
+          java -version
+          swift --version
+          gradle --version
+          cmake --version
+          ninja --version
+
+      - name: Link shared iOS Swift sources
+        run: |
+          cd MuseReaderAndroid
+          scripts/link-ios-sources.sh
+
+      - name: Build MuseScore render core
+        run: |
+          cd MuseReaderAndroid
+          scripts/build-render-core.sh
+
+      - name: Build native Android engine
+        run: |
+          cd MuseReaderAndroid
+          scripts/build-engine.sh
+
       - name: Build debug APK
         env:
           SKIP_COMMAND_OVERRIDE: ${{ github.workspace }}/MuseReaderAndroid/scripts/skip-arm64-only.sh
@@ -225,6 +225,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: aria-android-debug-apk
-          path: MuseReaderAndroid/Aria/.build/Android/app/outputs/apk/debug/app-debug.apk
+          path: MuseReaderAndroid/Aria/Android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

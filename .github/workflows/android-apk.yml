@@ -63,8 +63,8 @@ jobs:
           "$HOME/.swiftly/bin/swiftly" init --quiet-shell-followup
           source "$HOME/.swiftly/env.sh"
           "$HOME/.swiftly/bin/swiftly" install 6.4.1
+          "$HOME/.swiftly/bin/swiftly" use 6.4.1
           echo "$HOME/.swiftly/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.swiftly/toolchains/6.4.1/usr/bin" >> "$GITHUB_PATH"
           swift --version
 
       - name: Install Swift Android SDK
@@ -76,7 +76,7 @@ jobs:
       - name: Install Qt 6.11.1 for Android
         run: |
           mkdir -p "$HOME/Qt/android"
-          aqt install-qt mac android 6.11.1 android_arm64_v8a -O "$HOME/Qt/android"
+          aqt install-qt mac android 6.11.1 android_arm64_v8a --autodesktop -O "$HOME/Qt/android"
           test -f "$HOME/Qt/android/6.11.1/android_arm64_v8a/lib/cmake/Qt6/qt.toolchain.cmake"
           test -d "$HOME/Qt/android/6.11.1/macos"
           echo "QT_ANDROID=$HOME/Qt/android/6.11.1/android_arm64_v8a" >> "$GITHUB_ENV"
@@ -94,6 +94,7 @@ jobs:
           test -d MuseReaderiOS/MuseReaderiOS/Resources
           git lfs ls-files
           java -version
+          swift --version
           gradle --version
           cmake --version
           ninja --version

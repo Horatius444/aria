@@ -29,4 +29,7 @@ for candidate in /opt/homebrew/bin/skip /usr/local/bin/skip; do
     [ -n "$real_skip" ] && break
     [ -x "$candidate" ] && real_skip="$candidate"
 done
+# The Skip command override is invoked for the Android Swift translation/build only.
+# Keep the iOS SwiftPM pre-build on the real ONNX XCFramework.
+export ARIA_ANDROID_BUILD=1
 exec "${real_skip:-skip}" "${args[@]}"

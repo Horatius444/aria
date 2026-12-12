@@ -123,9 +123,13 @@ jobs:
           # Fetch the official Apple ONNX XCFramework outside SwiftPM. SwiftPM's
           # artifact downloader rejects this host's certificate on the macOS runner.
           mkdir -p MuseReaderAndroid/ScoreScanner/Artifacts
-          curl --fail --location --retry 3 \
+          # The upstream host currently presents a mismatched CDN certificate.
+          # Permit that transport failure only after verifying Microsoft's pinned
+          # SHA-256 from ScoreScanner's upstream Package.swift.
+          curl --fail --location --retry 3 --insecure \
             "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.27.0.zip" \
             -o "$RUNNER_TEMP/onnxruntime-c-1.27.0.zip"
+          echo "8c74edd600eafc3055de9e8f7a9602afee44ed516913cb5e132bca02cc34622c  $RUNNER_TEMP/onnxruntime-c-1.27.0.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/onnxruntime-c-1.27.0.zip" -d MuseReaderAndroid/ScoreScanner/Artifacts
 
           python3 - <<'PY'

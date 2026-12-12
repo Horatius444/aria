@@ -42,9 +42,19 @@ jobs:
 
       - name: Install build tools
         run: |
-          brew install ninja skiptools/skip/skip
+          brew install ninja
           python3 -m pip install --user --break-system-packages aqtinstall
           echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+
+      - name: Install Skip CLI
+        run: |
+          mkdir -p "$HOME/skip-cli"
+          curl -fL "https://github.com/skiptools/skip/releases/download/1.9.25/skip-macos.zip" -o "$RUNNER_TEMP/skip-macos.zip"
+          unzip -q "$RUNNER_TEMP/skip-macos.zip" -d "$HOME/skip-cli"
+          SKIP_BIN="$(find "$HOME/skip-cli" -type f -path '*/bin/skip' -perm -111 | head -n 1)"
+          test -n "$SKIP_BIN"
+          echo "$(dirname "$SKIP_BIN")" >> "$GITHUB_PATH"
+          "$SKIP_BIN" version
 
       - name: Install Swift 6.4.1
         uses: swift-actions/setup-swift@v2

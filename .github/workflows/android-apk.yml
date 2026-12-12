@@ -201,10 +201,30 @@ jobs:
           gradle :app:assembleDebug
           gradle --stop
 
+      - name: Locate and stage debug APK
+        run: |
+          set -euo pipefail
+          echo "APK files produced by the build:"
+          find MuseReaderAndroid -type f -name '*.apk' -print
+
+          APK="$(find MuseReaderAndroid -type f -name 'app-debug.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            APK="$(find MuseReaderAndroid -type f -path '*/outputs/apk/*/*.apk' -print -quit)"
+          fi
+          if [ -z "$APK" ]; then
+            echo "ERROR: Gradle completed, but no APK was found under MuseReaderAndroid."
+            exit 1
+          fi
+
+          mkdir -p "$GITHUB_WORKSPACE/aria-artifacts"
+          cp "$APK" "$GITHUB_WORKSPACE/aria-artifacts/aria-debug.apk"
+          echo "Staged APK from: $APK"
+          ls -lh "$GITHUB_WORKSPACE/aria-artifacts/aria-debug.apk"
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: aria-android-debug-apk
-          path: MuseReaderAndroid/Aria/Android/app/build/outputs/apk/debug/app-debug.apk
+          path: aria-artifacts/aria-debug.apk
           if-no-files-found: error
           retention-days: 14

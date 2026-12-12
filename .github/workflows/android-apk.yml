@@ -114,6 +114,85 @@ jobs:
           cd MuseReaderAndroid
           scripts/build-engine.sh
 
+      - name: Prepare Android-compatible ScoreScanner dependency
+        run: |
+          set -euo pipefail
+          git clone https://github.com/hdi200/ScoreScanner.git MuseReaderAndroid/ScoreScannerLocal
+          git -C MuseReaderAndroid/ScoreScannerLocal checkout --detach 80c3c50001fb64d1a02f934a8b3600854f5860ca
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          scanner_manifest = Path("MuseReaderAndroid/ScoreScannerLocal/Package.swift")
+          text = scanner_manifest.read_text()
+          package_marker = "let package = Package(\n"
+          if text.count(package_marker) != 1:
+              raise SystemExit("Unexpected ScoreScanner Package.swift structure; refusing an unsafe patch.")
+
+          declarations = """// Android builds use the app's Microsoft onnxruntime-android runtime.
+// Keep the official Apple binary and Objective-C bindings for iOS/macOS only.
+          let scannerTargets: [Target] = {
+              var result: [Target] = [
+                  .target(
+                      name: "COnnxRuntimeAndroid",
+                      linkerSettings: [.linkedLibrary("dl", .when(platforms: [.android]))]),
+                  .target(name: "OnnxRuntimeAndroid", dependencies: ["COnnxRuntimeAndroid"]),
+                  .target(
+                      name: "ScannerCore",
+                      dependencies: [
+                          .target(name: "OnnxRuntimeBindings", condition: .when(platforms: [.iOS, .macOS])),
+                          .target(name: "OnnxRuntimeAndroid", condition: .when(platforms: [.android])),
+                      ],
+                      resources: [.copy("Resources/Models")]),
+                  .executableTarget(name: "ScannerCheck", dependencies: ["ScannerCore"]),
+                  .testTarget(name: "ScannerCoreTests", dependencies: ["ScannerCore"]),
+              ]
+              if Context.environment["ARIA_ANDROID_BUILD"] != "1" {
+                  result.insert(contentsOf: [
+                      .binaryTarget(
+                          name: "onnxruntime",
+                          url: "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.27.0.zip",
+                          checksum: "8c74edd600eafc3055de9e8f7a9602afee44ed516913cb5e132bca02cc34622c"),
+                      .target(
+                          name: "OnnxRuntimeBindings",
+                          dependencies: [.target(name: "onnxruntime", condition: .when(platforms: [.iOS, .macOS]))],
+                          cxxSettings: [.define("SPM_BUILD")]),
+                  ], at: 0)
+              }
+              return result
+          }()
+
+          """
+          text = text.replace(package_marker, declarations + package_marker, 1)
+
+          package_start = text.index("let package = Package(")
+          targets_start = text.index("    targets: [", package_start)
+          targets_end = text.index("    ],\n    cxxLanguageStandard", targets_start) + len("    ],")
+          text = text[:targets_start] + "    targets: scannerTargets," + text[targets_end:]
+          scanner_manifest.write_text(text)
+
+          aria_manifest = Path("MuseReaderAndroid/Aria/Package.swift")
+          aria_text = aria_manifest.read_text()
+          remote = '.package(url: "https://github.com/hdi200/ScoreScanner.git", from: "0.1.31"),'
+          local = '.package(path: "../../ScoreScannerLocal"),'
+          if aria_text.count(remote) != 1:
+              raise SystemExit("Expected pinned ScoreScanner dependency not found exactly once.")
+          aria_manifest.write_text(aria_text.replace(remote, local, 1))
+
+          gradle_file = Path("MuseReaderAndroid/Aria/Android/app/build.gradle.kts")
+          gradle_text = gradle_file.read_text()
+          old_models = 'rootProject.file("../.build/checkouts/ScoreScanner/Sources/ScannerCore/Resources/Models")'
+          new_models = 'rootProject.file("../../ScoreScannerLocal/Sources/ScannerCore/Resources/Models")'
+          if gradle_text.count(old_models) != 1:
+              raise SystemExit("Expected ScoreScanner model staging path not found exactly once.")
+          gradle_file.write_text(gradle_text.replace(old_models, new_models, 1))
+          PY
+
+          echo "ARIA_ANDROID_BUILD=1" >> "$GITHUB_ENV"
+          test -f MuseReaderAndroid/ScoreScannerLocal/Sources/ScannerCore/Resources/Models/README.md || find MuseReaderAndroid/ScoreScannerLocal/Sources/ScannerCore/Resources/Models -maxdepth 1 -type f | head
+          grep -n "onnxruntime-android:1.27.0" MuseReaderAndroid/Aria/Android/app/build.gradle.kts
+          grep -n "ScoreScannerLocal" MuseReaderAndroid/Aria/Package.swift MuseReaderAndroid/Aria/Android/app/build.gradle.kts
+
       - name: Build debug APK
         env:
           SKIP_COMMAND_OVERRIDE: ${{ github.workspace }}/MuseReaderAndroid/scripts/skip-arm64-only.sh

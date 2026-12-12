@@ -57,9 +57,15 @@ jobs:
           "$SKIP_BIN" version
 
       - name: Install Swift 6.4.1
-        uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: '6.4.1'
+        run: |
+          curl -fL https://download.swift.org/swiftly/darwin/swiftly.pkg -o "$RUNNER_TEMP/swiftly.pkg"
+          installer -pkg "$RUNNER_TEMP/swiftly.pkg" -target CurrentUserHomeDirectory
+          "$HOME/.swiftly/bin/swiftly" init --quiet-shell-followup
+          source "$HOME/.swiftly/env.sh"
+          "$HOME/.swiftly/bin/swiftly" install 6.4.1
+          echo "$HOME/.swiftly/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.swiftly/toolchains/6.4.1/usr/bin" >> "$GITHUB_PATH"
+          swift --version
 
       - name: Install Swift Android SDK
         run: |

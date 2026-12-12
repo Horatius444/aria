@@ -120,17 +120,21 @@ jobs:
           git clone https://github.com/hdi200/ScoreScanner.git MuseReaderAndroid/ScoreScanner
           git -C MuseReaderAndroid/ScoreScanner checkout --detach 80c3c50001fb64d1a02f934a8b3600854f5860ca
 
-          # Fetch the official Apple ONNX XCFramework outside SwiftPM. SwiftPM's
-          # artifact downloader rejects this host's certificate on the macOS runner.
+          # ScoreScanner selects its Android ONNX implementation for Android, but
+          # Skip's macOS SwiftPM preparation also resolves the package's macOS target.
+          # That host-side target needs the official ONNX XCFramework; it is NOT
+          # packaged into the Android APK. Fetch Microsoft's archive from its Azure
+          # storage endpoint, then enforce the exact checksum pinned upstream.
           mkdir -p MuseReaderAndroid/ScoreScanner/Artifacts
-          # The upstream host currently presents a mismatched CDN certificate.
-          # Permit that transport failure only after verifying Microsoft's pinned
-          # SHA-256 from ScoreScanner's upstream Package.swift.
-          curl --fail --location --retry 3 --insecure \
-            "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.27.0.zip" \
-            -o "$RUNNER_TEMP/onnxruntime-c-1.27.0.zip"
-          echo "8c74edd600eafc3055de9e8f7a9602afee44ed516913cb5e132bca02cc34622c  $RUNNER_TEMP/onnxruntime-c-1.27.0.zip" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/onnxruntime-c-1.27.0.zip" -d MuseReaderAndroid/ScoreScanner/Artifacts
+          ONNX_ARCHIVE="$RUNNER_TEMP/onnxruntime-c-1.27.0.zip"
+          ONNX_URL="https://onnxruntimepackages.z14.web.core.windows.net/pod-archive-onnxruntime-c-1.27.0.zip"
+          echo "Downloading host-build ONNX XCFramework from Microsoft's archive storage..."
+          if ! curl --fail --location --retry 3 --retry-all-errors "$ONNX_URL" -o "$ONNX_ARCHIVE"; then
+            echo "::error::Microsoft's ONNX 1.27.0 archive was unavailable at the Azure storage endpoint."
+            exit 1
+          fi
+          echo "8c74edd600eafc3055de9e8f7a9602afee44ed516913cb5e132bca02cc34622c  $ONNX_ARCHIVE" | shasum -a 256 -c -
+          unzip -q "$ONNX_ARCHIVE" -d MuseReaderAndroid/ScoreScanner/Artifacts
 
           python3 - <<'PY'
           from pathlib import Path

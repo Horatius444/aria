@@ -120,6 +120,14 @@ jobs:
           git clone https://github.com/hdi200/ScoreScanner.git MuseReaderAndroid/ScoreScanner
           git -C MuseReaderAndroid/ScoreScanner checkout --detach 80c3c50001fb64d1a02f934a8b3600854f5860ca
 
+          # Fetch the official Apple ONNX XCFramework outside SwiftPM. SwiftPM's
+          # artifact downloader rejects this host's certificate on the macOS runner.
+          mkdir -p MuseReaderAndroid/ScoreScanner/Artifacts
+          curl --fail --location --retry 3 \
+            "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.27.0.zip" \
+            -o "$RUNNER_TEMP/onnxruntime-c-1.27.0.zip"
+          unzip -q "$RUNNER_TEMP/onnxruntime-c-1.27.0.zip" -d MuseReaderAndroid/ScoreScanner/Artifacts
+
           python3 - <<'PY'
           from pathlib import Path
 
@@ -129,9 +137,14 @@ jobs:
           if text.count(package_marker) != 1:
               raise SystemExit("Unexpected ScoreScanner Package.swift structure; refusing an unsafe patch.")
 
-          declarations = """// Android builds use the app's Microsoft onnxruntime-android runtime.
-          // Keep the official Apple binary and Objective-C bindings for iOS/macOS only.
-          let scannerTargets: [Target] = {
+          xcframeworks = list(Path("MuseReaderAndroid/ScoreScanner/Artifacts").rglob("*.xcframework"))
+          if len(xcframeworks) != 1:
+              raise SystemExit(f"Expected exactly one ONNX XCFramework, found: {xcframeworks}")
+          onnx_path = xcframeworks[0].relative_to(Path("MuseReaderAndroid/ScoreScanner")).as_posix()
+
+          declarations = f"""// Android builds use the app's Microsoft onnxruntime-android runtime.
+          // iOS/macOS use the official ONNX XCFramework downloaded by the workflow.
+          let scannerTargets: [Target] = {{
               var result: [Target] = [
                   .target(
                       name: "OnnxRuntimeBindings",
@@ -151,16 +164,13 @@ jobs:
                   .executableTarget(name: "ScannerCheck", dependencies: ["ScannerCore"]),
                   .testTarget(name: "ScannerCoreTests", dependencies: ["ScannerCore"]),
               ]
-              if Context.environment["ARIA_ANDROID_BUILD"] == "1" {
+              if Context.environment["ARIA_ANDROID_BUILD"] == "1" {{
                   result.insert(.target(name: "onnxruntime", path: "Sources/AndroidONNXStub"), at: 0)
-              } else {
-                  result.insert(.binaryTarget(
-                      name: "onnxruntime",
-                      url: "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.27.0.zip",
-                      checksum: "8c74edd600eafc3055de9e8f7a9602afee44ed516913cb5e132bca02cc34622c"), at: 0)
-              }
+              }} else {{
+                  result.insert(.binaryTarget(name: "onnxruntime", path: "{onnx_path}"), at: 0)
+              }}
               return result
-          }()
+          }}()
 
           """
           text = text.replace(package_marker, declarations + package_marker, 1)
@@ -191,7 +201,6 @@ jobs:
           gradle_file.write_text(gradle_text.replace(old_models, new_models, 1))
           PY
 
-          echo "ARIA_ANDROID_BUILD=1" >> "$GITHUB_ENV"
           test -f MuseReaderAndroid/ScoreScanner/Sources/ScannerCore/Resources/Models/README.md || find MuseReaderAndroid/ScoreScanner/Sources/ScannerCore/Resources/Models -maxdepth 1 -type f | head
           grep -n "onnxruntime-android:1.27.0" MuseReaderAndroid/Aria/Android/app/build.gradle.kts
           grep -n "ScoreScanner" MuseReaderAndroid/Aria/Package.swift MuseReaderAndroid/Aria/Android/app/build.gradle.kts

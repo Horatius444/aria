@@ -177,7 +177,7 @@ jobs:
           aria_manifest = Path("MuseReaderAndroid/Aria/Package.swift")
           aria_text = aria_manifest.read_text()
           remote = '.package(url: "https://github.com/hdi200/ScoreScanner.git", from: "0.1.31"),'
-          local = '.package(path: "../../ScoreScanner"),'
+          local = '.package(path: "../ScoreScanner"),'
           if aria_text.count(remote) != 1:
               raise SystemExit("Expected pinned ScoreScanner dependency not found exactly once.")
           aria_manifest.write_text(aria_text.replace(remote, local, 1))

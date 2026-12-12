@@ -139,6 +139,13 @@ jobs:
           echo "$HOME/.swiftly/bin" >> "$GITHUB_PATH"
           swift --version
 
+      - name: Validate patched Swift package manifests
+        run: |
+          set -euo pipefail
+          swift package --package-path MuseReaderAndroid/ScoreScanner dump-package > /dev/null
+          swift package --package-path MuseReaderAndroid/Aria dump-package > /dev/null
+          echo "ScoreScanner and Aria Swift package manifests parsed successfully."
+
       - name: Install Swift Android SDK
         run: |
           skip android sdk install --version 6.4.1
